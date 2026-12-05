@@ -1,0 +1,32 @@
+# 11. Risks and technical debt
+
+This section lists the risks and debt found in the code and config, highest priority first. Credential values are never copied here; each risk names only the file path and the kind of problem.
+
+| ID | Risk or debt | Evidence | Impact | Suggested mitigation |
+|----|--------------|----------|--------|----------------------|
+| R1 | Database credentials are committed in source, Makefiles, test files, notes and compose files. The repository is public. Kind: hard-coded connection strings with a password, and compose files that set a database password | Connection strings: `2) Backend/Database Connection D&P/main.go`, `2) Backend/Go_Transaction/Makefile`, `2) Backend/Go_Transaction/db/sqlc/main_test.go`, `2) Backend/Unit Testing random data/files/main_test.go`, `2) Backend/Unit Testing random data/files/Makefile`, `2) Backend/Generate CRUD Golang Code From SQL/1) SQL/db/db.go`, `2) Backend/Generate CRUD Golang Code From SQL/4) SQLC/makefile`, `2) Backend/Generate CRUD Golang Code From SQL/4) SQLC/learn.md`. Compose passwords: `2) Backend/Database Connection D&P/docker-compose.yml`, `2) Backend/Go_Transaction/docker-compose.yml`, `2) Backend/Generate CRUD Golang Code From SQL/1) SQL/docker-compose.yml` | Anyone who reads the public repository has the database login | Read the connection string from an environment variable such as `DB_URL`. Keep only placeholder values in an example file. Add the real local env file to `.gitignore`, which lists only `node_modules` today. If the same password is used anywhere else, change it. The owner decides on rotation |
+| R2 | Transfers have no balance check. A sender can go negative | `2) Backend/Go_Transaction/db/sqlc/store.go` subtracts the amount without a check. The migration has no balance rule. `2) Backend/Go_Transaction/Learn.md` names an insufficient-balance test as a goal | Wrong balances. A documented rule is not met | Check the balance inside the same transaction, after locking the sender row, or add a `CHECK` on balance. Add a test |
+| R3 | The concurrency test checks too little | `2) Backend/Go_Transaction/db/sqlc/store_test.go` checks transfer fields only. It does not read the balances after the run | A wrong balance would pass the test | After the goroutines finish, read both accounts and assert their balances |
+| R4 | The random data folder cannot build as laid out (inferred from static reading) | `2) Backend/Unit Testing random data/files/` has no module file. `random.go` declares package `util`, and `models.go`, `main_test.go`, `user_test.go` and `phone_test.go` declare package `db`. The tests import `"SQL/util"`, which the repository does not contain | Tests in this folder cannot run, so FR-09 and FR-13 have no working test | Move the util code into its own package folder with its own module file. Align the Makefile paths |
+| R5 | Migration numbering is mixed | `2) Backend/Go_Transaction/db/migration/001_init.sql` is empty. It sits next to `000001_init_schema.up.sql` and `000001_init_schema.down.sql` | A migration tool may order the files unexpectedly (inferred) | Remove the empty file, or rename it to match one numbering scheme |
+| R6 | The database image tag is not pinned in one file | `2) Backend/Database Connection D&P/docker-compose.yml` uses `postgres:latest`. The other compose files use `postgres:15` | The same exercise can run on a different PostgreSQL version | Pin one version in every file |
+| R7 | Some errors are ignored or hidden | `rows.Scan` result is not checked in `2) Backend/Database Connection D&P/main.go`. `GetAllUsers` in `2) Backend/Generate CRUD Golang Code From SQL/1) SQL/models/user.go` does not check `rows.Err()`. `GetPhoneByUserID` in `2) Backend/Generate CRUD Golang Code From SQL/1) SQL/models/phone.go` replaces every error with "phone not found for user" | Failures show as empty results | Check each error. Return the real error. Check `rows.Err()` after the loop |
+| R8 | A direct dependency is marked as indirect | `2) Backend/Redis/redis_go_test/go.mod` lists go-redis with the `// indirect` marker, but `2) Backend/Redis/redis_go_test/main.go` imports it directly | Harmless for the build, but the module file is misleading | Tidy the module file with the Go toolchain on a local machine. Remove the marker |
+| R9 | Test coverage has gaps | No automated tests exist for the Connection Demo, the Redis Demo, the `1) SQL` exercise or the migration exercise. Account CRUD has helpers only in `2) Backend/Go_Transaction/db/sqlc/account_test.go` | Regressions are not caught in these exercises | Add tests for each exercise, starting with the transaction rollback path |
+| R10 | Connection setup is copied across exercises | Several folders open the database with their own constant and `sql.Open` | A fix must be made in each copy | Accept the copies, since ADR-0006 keeps exercises independent. If shared code is wanted, add a small shared module that reads the environment |
+| R11 | Docs and notes have drifted | `README.md` ends with an unfilled "Database Schema" section that asks for a dbdiagram.io definition. `ARCHITECTURE.md` and `CLAUDE.md` at the root contain unresolved "to verify" marks. `Instruction.md` at the root is a setup note for an automated writer, not documentation of the code | Readers find unfinished text | Link the root files from `docs/README.md`, or fold their content into this set. Keep one source for each fact |
+| R12 | Repository history includes a cleanup of injected files | Commit `9ede660` (2026-11-01, "fix: remove injected malware") removes two VS Code workspace files from the `.vscode` folder (a tasks file and a settings file), a line from `.gitignore` and a folder of font files. This review read the code and config but did not scan every file for malicious code | A leftover payload could run when the repository is opened or built | Scan the repository for remaining malicious code before further use. Check that the `.vscode` folder is not recreated. Review `.gitignore` |
+
+## Gaps against the roadmap
+
+The README lists these goals. The code does not contain them:
+
+- An HTTP REST API with tests and graceful shutdown.
+- A concurrent worker pool with job processing.
+- A DB-backed API with integration tests.
+- A capstone API with authentication, CI and Docker.
+- A GitHub Actions workflow to enforce tests.
+
+These are listed in the [RTM Gaps](../05-rtm/README.md#gaps).
+
+**Evidence:** `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`, `Instruction.md`, `.gitignore`, the files named in each row, and git commit `9ede660`
